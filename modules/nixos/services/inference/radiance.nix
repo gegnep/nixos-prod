@@ -27,6 +27,18 @@ let
   # each engine start (a pruned image, or a load before the prefetch finished).
   ensureImage = "${podman} image exists ${cfg.image} || ${podman} pull ${cfg.image}";
 
+  # radiance >= 2.0 reads every setting from one YAML file and refuses flags.
+  # Model files keep the flag form (ai, the shim and the env file stay as they
+  # are); upstream's rad-yaml turns the flags into that file at each start.
+  # Run with busybox sh from the image; /tmp is the container's tmpfs.
+  startScript = pkgs.writeText "radiance-start" ''
+    set -eu
+    rad-yaml "$@" > /tmp/radiance.yaml
+    echo "radiance-start: config:" >&2
+    cat /tmp/radiance.yaml >&2
+    exec radiance --config /tmp/radiance.yaml
+  '';
+
   # The env file is optional for the unit (its stop commands must run even if
   # the file is gone), so a start without it has to fail here instead.
   preStart = pkgs.writeShellScript "radiance-prestart" ''
@@ -128,7 +140,10 @@ in
           "--user=65534:65534" # upstream runs as a plain user too; /models is read-only
           "--tmpfs=/tmp"
           "--volume=${weightsDir}:/models:ro"
+          "--volume=${startScript}:/radiance-start:ro"
+          "--entrypoint=sh"
           cfg.image
+          "/radiance-start"
           "$ENGINE_ARGS" # unbraced: systemd splits it into words, no shell
         ];
         ExecStop = "${podman} stop --ignore --cidfile=${run}/ctr-id";
