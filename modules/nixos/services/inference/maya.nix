@@ -168,6 +168,8 @@ in
     mySystem.services.inference = {
       engines = [ "maya" ];
       macros.maya = "${lib.getExe inf.engineShim} maya \${MODEL_ID} --host 127.0.0.1 --port \${PORT}";
+      # ai finds setup configs in the pinned checkout (cache/maya/src/<commit>)
+      aiEnv.AI_MAYA_COMMIT = pins.commit;
     };
 
     # Built on first use (setup or serve), not at deploy: about 10 minutes of
@@ -196,9 +198,9 @@ in
       tags = "warning";
     };
 
-    # Compiles for the cards, builds the pack next to the weights, writes
-    # maya-<quant>-hip.json in the checkout. No GPU work (HIP skips calibration),
-    # so llama-swap keeps serving meanwhile. ai writes SETUP_ARGS (--model ...).
+    # Compiles for the cards, builds the pack next to the weights, writes the
+    # config in the checkout (maya-<quant>-hip.json for GLM, maya-<quant>.json
+    # for newer engines; ai maya_config picks). No GPU work (HIP skips calibration),
     systemd.services."maya-setup@" = {
       description = "Maya setup for %i";
       requires = [ "maya-image.service" ];

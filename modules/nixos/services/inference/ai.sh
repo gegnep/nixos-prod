@@ -235,8 +235,10 @@ cmd_add() {
     # model file only names that config. -- ARGS go to the setup.
     [ -n "$from" ] && [ -z "$model" ] || die "usage: ai add ID --engine maya --from QUANT [-- SETUP ARGS]"
     maya_setup "$from" "${extra[@]}"
+    local conf
+    conf=$(maya_config "$from")
     # shellcheck disable=SC2016 # ${maya} is a llama-swap macro
-    cmd='${maya} --config '"maya-${from,,}-hip.json"
+    cmd='${maya} --config '"$conf"
     tmp=$(mktemp)
     tmpfiles+=("$tmp")
     ID=$id CMD=$cmd yq -n '.models[strenv(ID)].cmd = strenv(CMD)' >"$tmp"
@@ -315,6 +317,21 @@ finish_add() {
   cat "$(model_file "$id")"
 }
 
+# The config maya-setup wrote for QUANT in the pinned checkout: GLM quants get
+# maya-<quant>-hip.json, newer engines (nemochonk-maya-l) maya-<quant>.json.
+maya_config() {
+  local quant=$1 dir c
+  dir="$AI_CACHE/maya/src/${AI_MAYA_COMMIT:?maya is not enabled on this host}"
+  for c in "maya-${quant,,}-hip.json" "maya-${quant,,}.json"; do
+    if [ -e "$dir/$c" ]; then
+      printf '%s\n' "$c"
+      return 0
+    fi
+  done
+  die "no config for $quant in $dir; run ai maya-setup $quant"
+}
+
+
 # Maya's setup for QUANT (Maya-S24, Maya-S-v2-IQ2_XXS, ...): compile, pack and
 # config, in maya-setup@QUANT. Weights already in $AI_CACHE/maya/models/QUANT
 # are used; otherwise the setup downloads them (95-156 GB). No GPU work, so
@@ -330,7 +347,7 @@ maya_setup() {
   local unit="maya-setup@$quant.service" have
   have=$(find "$AI_CACHE/maya/models/$quant" -maxdepth 1 -name '*.gguf' 2>/dev/null | wc -l || true)
   if [ "$have" = 0 ]; then
-    echo "ai: no weights in $AI_CACHE/maya/models/$quant; the setup downloads them (95 to 156 GB by quant)" >&2
+      echo "ai: nothing in $AI_CACHE/maya/models/$quant; the setup downloads the weights unless it keeps them under another folder" >&2
   fi
   printf 'SETUP_ARGS=--model %s %s\n' "$quant" "$*" | root tee "/run/maya-setup-$quant.env" >/dev/null
   echo "ai: running $unit (image build on first use, then compile and pack; Ctrl+C leaves it running)"
@@ -358,8 +375,9 @@ maya_bench() {
   if systemctl is-active --quiet podman-unsloth.service; then
     die "Unsloth Studio holds the GPUs; run ai train off first"
   fi
-  local unit="maya-bench@$quant.service" rc=0
-  printf 'BENCH_ARGS=--config maya-%s-hip.json\n' "${quant,,}" | root tee "/run/maya-bench-$quant.env" >/dev/null
+  local unit="maya-bench@$quant.service" rc=0 conf
+  conf=$(maya_config "$quant")
+  printf 'BENCH_ARGS=--config %s\n' "$conf" | root tee "/run/maya-bench-$quant.env" >/dev/null
   echo "ai: stopping llama-swap; $unit takes a few minutes (Ctrl+C leaves it running, then: sudo systemctl start llama-swap)"
   root systemctl stop llama-swap.service
   journalctl -f -n 0 -o cat -u "$unit" &

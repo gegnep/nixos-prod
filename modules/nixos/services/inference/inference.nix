@@ -90,7 +90,8 @@ let
       AI_STUDIO = if config.mySystem.services.unsloth.enable then "1" else "0";
       AI_OWNER = "llama-swap";
       AI_SUDO = "sudo";
-    };
+    }
+    // cfg.aiEnv;
     text = builtins.readFile ./ai.sh;
   };
 
@@ -170,6 +171,13 @@ in
       readOnly = true;
       internal = true;
       description = "llama-swap `cmd` wrapper for unit engines (engine-shim.sh). Engine macros call it.";
+    };
+
+    aiEnv = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      internal = true;
+      description = "Extra environment for the ai CLI. Engine modules add to it.";
     };
   };
 
