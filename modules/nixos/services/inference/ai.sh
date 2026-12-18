@@ -324,7 +324,8 @@ maya_setup() {
   [ -n "$quant" ] || die "usage: ai maya-setup QUANT [SETUP ARGS]"
   shift
   [[ " $AI_ENGINES " == *" maya "* ]] || die "maya is not enabled on this host"
-  [[ $quant =~ ^Maya-[A-Za-z0-9._-]+$ ]] || die "invalid quant '$quant' (e.g. Maya-S24, Maya-S-v2-IQ2_XXS)"
+  # GLM folder names (Maya-S24) or setup keys of newer engines (nemochonk-maya-l)
+  [[ $quant =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "invalid quant '$quant' (e.g. Maya-S24, nemochonk-maya-l)"
   check_unit_args "$@"
   local unit="maya-setup@$quant.service" have
   have=$(find "$AI_CACHE/maya/models/$quant" -maxdepth 1 -name '*.gguf' 2>/dev/null | wc -l || true)
@@ -353,7 +354,7 @@ maya_bench() {
   local quant=${1:-}
   [ -n "$quant" ] || die "usage: ai maya-bench QUANT"
   [[ " $AI_ENGINES " == *" maya "* ]] || die "maya is not enabled on this host"
-  [[ $quant =~ ^Maya-[A-Za-z0-9._-]+$ ]] || die "invalid quant '$quant' (e.g. Maya-S24, Maya-M-Derisked)"
+  [[ $quant =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "invalid quant '$quant' (e.g. Maya-S24, nemochonk-maya-l)"
   if systemctl is-active --quiet podman-unsloth.service; then
     die "Unsloth Studio holds the GPUs; run ai train off first"
   fi
