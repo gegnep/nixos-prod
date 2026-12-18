@@ -16,6 +16,8 @@
     loader.systemd-boot.memtest86.enable = true;
   };
 
+  powerManagement.cpuFreqGovernor = "performance";
+
   system.stateVersion = "26.05";
 
   environment.systemPackages = [ inputs.colmena.packages.x86_64-linux.colmena ];
