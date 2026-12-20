@@ -155,6 +155,12 @@ in
       default = "0,1";
       description = "KFD topology order (`maya.sh --check`). Two cards split the layers; the second also drafts (MTP).";
     };
+
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 8190;
+      description = "Fixed port of the loaded Maya engine (API + web UI). engine-shim runs one Maya engine at a time, so every Maya model shares it.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -167,7 +173,10 @@ in
 
     mySystem.services.inference = {
       engines = [ "maya" ];
-      macros.maya = "${lib.getExe inf.engineShim} maya \${MODEL_ID} --host 127.0.0.1 --port \${PORT}";
+      macros = {
+        maya = "${lib.getExe inf.engineShim} maya \${MODEL_ID} --host 127.0.0.1 --port ${toString cfg.port}";
+        maya-proxy = "http://127.0.0.1:${toString cfg.port}";
+      };
       # ai finds setup configs in the pinned checkout (cache/maya/src/<commit>)
       aiEnv.AI_MAYA_COMMIT = pins.commit;
     };
@@ -279,5 +288,14 @@ in
       "d ${dataDir} 0755 llama-swap llama-swap"
       "d ${dataDir}/models 0755 llama-swap llama-swap"
     ];
+
+    mySystem.proxy.vhosts.maya = {
+      sub = "maya";
+      upstream = "127.0.0.1:${toString cfg.port}";
+      dashboard = {
+        name = "Maya";
+        description = "Web UI of the loaded Maya model";
+      };
+    };
   };
 }

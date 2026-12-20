@@ -9,8 +9,8 @@
   },
   "llamaCpp": null,
   "maya": {
-    "tag": "v1.2.23",
-    "commit": "d69da3495862fa4f7daeac091fc22ed33e37518b"
+    "tag": "v1.2.32",
+    "commit": "83f43b71fd85cf6a8bfa7590293d7ebe3063ff13"
   },
   "pihole": {
     "image": "docker.io/pihole/pihole",

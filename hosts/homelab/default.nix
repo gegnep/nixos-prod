@@ -170,6 +170,7 @@
       # -sm layer spreads a model over both R9700s; -sm none -mg N pins one.
       inference = {
         enable = true;
+        settings.includeAliasesInList = true;
         acceleration = "rocm";
         # Tensor parallel over both cards; `ai add --engine radiance`.
         radiance.enable = true;

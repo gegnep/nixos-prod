@@ -245,6 +245,9 @@ cmd_add() {
     # Maya's stop: 40 s to wrap the answer in progress, 50 s for the engine, then
     # podman's 150 s ceiling; llama-swap must outwait it (docs/SETTINGS.md).
     ID=$id yq -i '.models[strenv(ID)].unloadTimeout = 180' "$tmp"
+    # Fixed port (maya.nix): the loaded Maya model's web UI stays at maya.<domain>.
+    # shellcheck disable=SC2016 # ${maya-proxy} is a llama-swap macro
+    ID=$id yq -i '.models[strenv(ID)].proxy = "${maya-proxy}"' "$tmp"
     finish_add "$id" "$tmp" "$name" "$ttl" "$resident"
     return
   fi
