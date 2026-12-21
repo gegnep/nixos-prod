@@ -5,6 +5,7 @@
 # No upstream image: maya-image builds a toolchain image from containers/maya,
 # and maya-entrypoint fetches the pinned commit (pins.json) into the cache.
 #   maya-setup@<quant>  oneshot: compile, pack, config (ai maya-setup / ai add)
+#   maya-resetup        after a pin bump: each served quant's last setup again
 #   maya@<id>           the server, started by llama-swap's engine shim
 #
 # Everything lives in /var/lib/models/cache/maya (re-creatable: no btrbk, no
@@ -23,6 +24,9 @@ let
   pins = (lib.importJSON ../../../../pins.json).maya;
   podman = lib.getExe config.virtualisation.podman.package;
   dataDir = "/var/lib/models/cache/maya";
+  # Each quant's last successful setup args (the SETUP_ARGS line ai wrote).
+  recordDir = "${dataDir}/setup.d";
+  modelsDir = "/var/lib/llama-swap/models.d"; # inference.nix
   containerDir = ../../../../containers/maya;
   # store-path hash of the build context: an edit to Containerfile/entrypoint.sh retags -> rebuild
   ctxHash = lib.substring 11 8 (baseNameOf "${containerDir}");
@@ -145,6 +149,62 @@ let
       exit 1
     fi
   '';
+
+  # maya-setup@'s ExecStartPost: keep the args of a setup that worked, so a pin
+  # bump can run it again. Whoever started it (ai or maya-resetup) wrote them.
+  recordSetup = pkgs.writeShellScript "maya-setup-record" ''
+    set -euo pipefail
+    ${pkgs.coreutils}/bin/install -m 0644 -o llama-swap -g llama-swap \
+      "/run/maya-setup-$1.env" "${recordDir}/$1.env"
+  '';
+
+  # A pin bump is a new checkout with no configs in it. For each recorded quant
+  # that a model file still serves and that has no config on this commit, run
+  # its last setup again, one at a time (maya-setup@ is CPU and disk work only,
+  # so llama-swap keeps serving). Re-running is a no-op once the configs exist.
+  resetup = pkgs.writeShellScript "maya-resetup" ''
+    set -euo pipefail
+    shopt -s nullglob
+    PATH=${
+      lib.makeBinPath [
+        pkgs.coreutils
+        pkgs.gnugrep
+        config.systemd.package
+      ]
+    }
+    src=${dataDir}/src/${pins.commit}
+    done_=() failed=()
+    for rec in ${recordDir}/*.env; do
+      quant=$(basename "$rec" .env)
+      q=''${quant,,}
+      # ai's maya_config: GLM writes maya-<quant>-hip.json, newer engines maya-<quant>.json
+      if [ -e "$src/maya-$q-hip.json" ] || [ -e "$src/maya-$q.json" ]; then
+        continue
+      fi
+      if ! grep -qsF -e "--config maya-$q-hip.json" -e "--config maya-$q.json" ${modelsDir}/*.yaml; then
+        echo "$quant: no model file serves it, skipped (rm ${recordDir}/$quant.env to stop seeing this)"
+        continue
+      fi
+      echo "$quant: no config on ${pins.tag}; running its last setup: $(cat "$rec")"
+      install -m 0644 "$rec" "/run/maya-setup-$quant.env"
+      if systemctl start "maya-setup@$quant.service"; then
+        done_+=("$quant")
+      else
+        failed+=("$quant")
+      fi
+    done
+    if [ ''${#done_[@]} -gt 0 ]; then
+      echo "set up on ${pins.tag}: ''${done_[*]}"
+      for u in $(systemctl list-units --plain --no-legend --state=active 'maya@*.service' | cut -d' ' -f1); do
+        id=''${u#maya@}
+        echo "$u still runs the old checkout until it unloads (ai down ''${id%.service})"
+      done
+    fi
+    if [ ''${#failed[@]} -gt 0 ]; then
+      echo "setup failed: ''${failed[*]} (journalctl -u maya-setup@<quant>)" >&2
+      exit 1
+    fi
+  '';
 in
 {
   options.mySystem.services.inference.maya = {
@@ -223,9 +283,33 @@ in
         Type = "oneshot";
         EnvironmentFile = "-/run/maya-setup-%i.env";
         ExecStart = "${setupRun} %i";
+        ExecStartPost = "${recordSetup} %i";
         ExecStopPost = "${podman} rm -f --ignore maya-setup-%i";
         TimeoutStartSec = "4h";
       };
+    };
+
+    # The script names pins.commit, so a bump changes this unit and the deploy
+    # restarts it. Type=exec: the switch moves on at once (radiance-image's
+    # pattern) instead of waiting out 10-60 minutes of setups. Boots and deploys
+    # without a bump find every config in place and exit.
+    systemd.services.maya-resetup = {
+      description = "Maya setups for ${pins.tag}";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "network-online.target" ];
+      after = [ "network-online.target" ];
+      onFailure = [ "notify-maya-resetup-fail.service" ];
+      serviceConfig = {
+        Type = "exec";
+        ExecStart = resetup;
+      };
+    };
+
+    systemd.services.notify-maya-resetup-fail = mkFailureUnit {
+      name = "maya-resetup";
+      title = "Maya re-setup failed";
+      body = "A Maya setup for ${pins.tag} failed; its model will not load. Check: journalctl -u maya-resetup";
+      tags = "warning";
     };
 
     # GPU work: ai maya-bench stops llama-swap first and starts it after. No
@@ -287,6 +371,7 @@ in
     systemd.tmpfiles.rules = [
       "d ${dataDir} 0755 llama-swap llama-swap"
       "d ${dataDir}/models 0755 llama-swap llama-swap"
+      "d ${recordDir} 0755 llama-swap llama-swap"
     ];
 
     mySystem.proxy.vhosts.maya = {

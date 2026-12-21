@@ -46,7 +46,8 @@ EOF
     cat <<EOF2
 
   maya: ai add ID --engine maya --from QUANT [-- SETUP ARGS]   (e.g. --from Maya-S24 -- --context 65536)
-  maya-setup QUANT [SETUP ARGS]   compile, pack and configure QUANT again (after a maya pin bump)
+  maya-setup QUANT [SETUP ARGS]   compile, pack and configure QUANT again (new args; a pin
+                                  bump re-runs the last setup itself: maya-resetup.service)
   maya-bench QUANT                Maya's own --bench and --report for QUANT (llama-swap pauses)
 EOF2
   fi
@@ -531,7 +532,8 @@ cmd_st() {
   gpu_status
   local units
   units=$(systemctl list-units --no-legend --plain 'radiance@*' 'maya@*' 'maya-setup@*' 'maya-bench@*' \
-    'radiance-image.service' 'maya-image.service' 'podman-unsloth.service' 2>/dev/null | awk '{print $1, $3, $4}')
+    'radiance-image.service' 'maya-image.service' 'maya-resetup.service' 'podman-unsloth.service' 2>/dev/null |
+    awk '{print $1, $3, $4}')
   if [ -n "$units" ]; then
     echo "== units"
     echo "$units"
