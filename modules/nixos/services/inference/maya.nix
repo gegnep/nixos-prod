@@ -151,11 +151,14 @@ let
   '';
 
   # maya-setup@'s ExecStartPost: keep the args of a setup that worked, so a pin
-  # bump can run it again. Whoever started it (ai or maya-resetup) wrote them.
+  # bump can run it again. They come from this run's environment, not from the
+  # env file: someone may have rewritten that for another run meanwhile.
   recordSetup = pkgs.writeShellScript "maya-setup-record" ''
     set -euo pipefail
-    ${pkgs.coreutils}/bin/install -m 0644 -o llama-swap -g llama-swap \
-      "/run/maya-setup-$1.env" "${recordDir}/$1.env"
+    tmp=${recordDir}/.$1.env.tmp
+    printf 'SETUP_ARGS=%s\n' "''${SETUP_ARGS:?}" >"$tmp"
+    ${pkgs.coreutils}/bin/chown llama-swap:llama-swap "$tmp"
+    ${pkgs.coreutils}/bin/mv -f "$tmp" "${recordDir}/$1.env"
   '';
 
   # A pin bump is a new checkout with no configs in it. For each recorded quant
@@ -185,6 +188,13 @@ let
         echo "$quant: no model file serves it, skipped (rm ${recordDir}/$quant.env to stop seeing this)"
         continue
       fi
+      # ai maya-setup got there first: its run writes the config, with its own args
+      case $(systemctl show -P ActiveState "maya-setup@$quant.service") in
+        active | activating)
+          echo "$quant: a setup is already running, left to it"
+          continue
+          ;;
+      esac
       echo "$quant: no config on ${pins.tag}; running its last setup: $(cat "$rec")"
       install -m 0644 "$rec" "/run/maya-setup-$quant.env"
       if systemctl start "maya-setup@$quant.service"; then

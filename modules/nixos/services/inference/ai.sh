@@ -349,6 +349,10 @@ maya_setup() {
   [[ $quant =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "invalid quant '$quant' (e.g. Maya-S24, nemochonk-maya-l)"
   check_unit_args "$@"
   local unit="maya-setup@$quant.service" have
+  # Starting a running oneshot only joins it: these args would never be used.
+  case $(systemctl show -P ActiveState "$unit") in
+    active | activating) die "$unit is already running (maya-resetup after a pin bump?); wait for it, then run this again" ;;
+  esac
   have=$(find "$AI_CACHE/maya/models/$quant" -maxdepth 1 -name '*.gguf' 2>/dev/null | wc -l || true)
   if [ "$have" = 0 ]; then
       echo "ai: nothing in $AI_CACHE/maya/models/$quant; the setup downloads the weights unless it keeps them under another folder" >&2
