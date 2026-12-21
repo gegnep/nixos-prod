@@ -59,6 +59,12 @@ in
       defaultText = lib.literalExpression ''"''${pins.radiance.image}@''${pins.radiance.digest}"'';
       description = "Image reference. Bump with `nix run .#update-pins radiance`.";
     };
+
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 8191;
+      description = "Fixed port of the loaded Radiance engine (API + dashboard). engine-shim runs one Radiance engine at a time, so every Radiance model shares it.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -72,7 +78,11 @@ in
     mySystem.services.inference = {
       engines = [ "radiance" ];
       # --served-model-name: responses report the llama-swap id, like llama's --alias.
-      macros.radiance = "${lib.getExe inf.engineShim} radiance \${MODEL_ID} --host 127.0.0.1 --port \${PORT} --served-model-name \${MODEL_ID}";
+      macros = {
+        radiance = "${lib.getExe inf.engineShim} radiance \${MODEL_ID} --host 127.0.0.1 --port ${toString cfg.port} --served-model-name \${MODEL_ID}";
+        # A cmd without ${PORT} needs its own proxy (llama-swap refuses the default); ai add writes this.
+        radiance-proxy = "http://127.0.0.1:${toString cfg.port}";
+      };
     };
 
     # Pull at deploy without blocking the switch (Type=exec returns once the
@@ -130,7 +140,7 @@ in
           "--pull=never"
           "--init" # forwards SIGTERM: the engine finishes its step and releases the cards
           "--stop-timeout=60" # upstream stop_grace_period
-          "--network=host" # binds 127.0.0.1:<llama-swap port> on the host
+          "--network=host" # binds 127.0.0.1:<cfg.port> on the host
           "--ulimit=memlock=-1"
           "--security-opt=seccomp=unconfined" # io_uring and the ROCm NUMA calls
           "--device=/dev/kfd"
@@ -158,5 +168,14 @@ in
     systemd.tmpfiles.rules = [
       "d ${weightsDir} 0755 llama-swap llama-swap"
     ];
+
+    mySystem.proxy.vhosts.radiance = {
+      sub = "radiance";
+      upstream = "127.0.0.1:${toString cfg.port}";
+      dashboard = {
+        name = "Radiance";
+        description = "Dashboard of the loaded Radiance model";
+      };
+    };
   };
 }

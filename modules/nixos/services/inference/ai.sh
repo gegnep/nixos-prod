@@ -230,7 +230,7 @@ cmd_add() {
   if [ -n "$ttl" ] && ! [[ $ttl =~ ^[0-9]+$ ]]; then die "--ttl takes seconds"; fi
   if is_unit_engine "$engine"; then check_unit_args "${extra[@]}"; fi
 
-  local cmd arg mmproj tmp
+  local cmd arg mmproj tmp proxy=''
   if [ "$engine" = maya ]; then
     # Maya's setup bakes everything (GPUs, context, env) into its config; the
     # model file only names that config. -- ARGS go to the setup.
@@ -288,6 +288,9 @@ cmd_add() {
       cmd='${radiance}'
       cmd+=" --model /models/${model#"$base"}"
       for arg in "${extra[@]}"; do cmd+=" $arg"; done
+      # Fixed port (radiance.nix): the loaded model's dashboard stays at radiance.<domain>.
+      # shellcheck disable=SC2016 # ${radiance-proxy} is a llama-swap macro
+      proxy='${radiance-proxy}'
       if systemctl is-active --quiet radiance-image.service; then
         echo "ai: the radiance image is still pulling; the first load waits for it (journalctl -fu radiance-image)" >&2
       fi
@@ -297,6 +300,7 @@ cmd_add() {
   tmp=$(mktemp)
   tmpfiles+=("$tmp")
   ID=$id CMD=$cmd yq -n '.models[strenv(ID)].cmd = strenv(CMD)' >"$tmp"
+  if [ -n "$proxy" ]; then ID=$id P=$proxy yq -i '.models[strenv(ID)].proxy = strenv(P)' "$tmp"; fi
   if is_unit_engine "$engine"; then
     # A container stops in up to 60s (finish the step, release VRAM). llama-swap
     # must wait that long before it SIGKILLs the shim and starts the next model.
