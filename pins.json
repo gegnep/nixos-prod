@@ -1,19 +1,19 @@
 {
   "unsloth": {
-    "version": "2026.12.10",
-    "studioRef": "v0.1.936-beta"
+    "version": "2026.12.14",
+    "studioRef": "v0.1.940-beta"
   },
   "radiance": {
     "image": "docker.io/stilldeadcode/radiance",
-    "digest": "sha256:50b818f14d8e54b01948386863575f2a17ca12cd9d0cc19d6ed13c1cdc3f5a85"
+    "digest": "sha256:b56da29bb34220667a785a6f0c576ab4ba8d5a371dfea884c1f62b3f79502c51"
   },
   "llamaCpp": null,
   "maya": {
-    "tag": "v1.2.32",
-    "commit": "83f43b71fd85cf6a8bfa7590293d7ebe3063ff13"
+    "tag": "v1.2.35",
+    "commit": "48e7fc22b7821641eaef1f323f15aa414a63a418"
   },
   "pihole": {
     "image": "docker.io/pihole/pihole",
-    "tag": "2026.11.0"
+    "tag": "2026.12.0"
   }
 }
