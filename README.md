@@ -6,13 +6,13 @@ NixOS flake for my homelab and VPS fleet.
 
 | Host | Machine | Role |
 |------|---------|------|
-| **homelab** | Ryzen 5 3600, 64 GB, 2× R9700 + Arc A310 | DNS, dashboards, git, inference (llama.cpp/ROCm, Radiance, Maya), Unsloth Studio, printcam, Factorio, backups, build farm. |
+| **homelab** | Ryzen 5 3600, 64 GB, 2× R9700 + Arc A310 | DNS, dashboards, git, inference (llama.cpp/ROCm, Radiance, Maya), Unsloth Studio, tinyfish-search, printcam, Factorio (currently off), backups, build farm. |
 | **sidecar** | Ryzen 3 3100, RTX 3060 | Open WebUI, openai-oauth, small models (llama.cpp/CUDA). |
-| **outpost** | Core i7-6700K, GTX 970, 2× 4 TB raid1 (SMR) | Offsite: restic target for homelab, tailnet exit node + subnet router for my parents' LAN. |
-| **ovh** | OVH VPS (x86_64, BIOS/GRUB) | Public edge: ACME for `*.pengeg.com`, rustypaste, mcp-nixos, ntfy proxy, cam. |
+| **outpost** | Core i7-6700K, GTX 970, 2× 4 TB raid1 (SMR) | Offsite: restic target (homelab + dad-pc), Immich, direct B2 backups, tailnet exit node + subnet router for my parents' LAN. |
+| **ovh** | OVH VPS (x86_64, BIOS/GRUB) | Public edge: per-vhost ACME for `*.pengeg.com`, rustypaste, mcp-nixos, ntfy proxy, cam. |
 | **oracle** | Oracle Cloud A1 (aarch64) | Monifactory server. Builds on-target. |
 
-Each host is one `mkHost` call in `flake.nix` plus `hosts/<name>/{default.nix, disko.nix, hardware-configuration.nix}`. `default.nix` is a flat list of `mySystem.*` enables.
+One `mkHost` call in `flake.nix` + `hosts/<name>/{default.nix, disko.nix, hardware-configuration.nix}`. `default.nix` enables `mySystem.*`.
 
 ## Options
 
@@ -28,6 +28,7 @@ mySystem
 │   ├── vhosts.<key>                   # sub, upstream | rawConfig, dashboard { name description path group }
 │   └── externalTiles.<key>            # tiles for services proxied elsewhere
 ├── network            { uplink tailscale.exitNode }
+├── power              { ignorePowerKey }
 ├── homelabCache.enable                # substitute from Harmonia over tailnet
 ├── colmenaTarget.enable               # root deploys, key-only, tailnet
 ├── hardware
@@ -38,33 +39,34 @@ mySystem
 ├── storage            { snapshots nfs scrub }.enable                         # btrbk, NFS export, monthly scrub
 └── services
     ├── caddy          { enable environmentFile }
-    ├── homepage       { enable port settings }
-    ├── pihole         { enable image timezone upstreams webPort environment }
-    ├── ntfy           { enable port baseUrl settings }
+    ├── homepage       { enable port }
+    ├── pihole         { enable image timezone upstreams webPort }
+    ├── ntfy           { enable port baseUrl }
     ├── beszel
     │   ├── hub        { enable port }
     │   └── agent      { enable nvidia amd intel smart containers }
     ├── inference      { enable acceleration cudaArchitectures port listenAddress macros settings }   # llama-swap + llama.cpp, ai CLI
-    │   ├── radiance   { enable image }                                       # image by digest (pins.json)
-    │   └── maya       { enable gpus }                                        # owned ROCm image, commit (pins.json)
-    ├── open-webui     { enable port environment openaiConnections }
+    │   ├── radiance   { enable image port }                                  # image by digest (pins.json)
+    │   └── maya       { enable gpus port }                                   # owned ROCm image, commit (pins.json)
+    ├── open-webui     { enable port openaiConnections }
     ├── openai-oauth   { enable port }                                        # codex OAuth → openai-compatible, loopback
-    ├── tinyfish-search{ enable port listenAddresses tokenSecrets }           # search/fetch shim for Open WebUI
+    ├── tinyfish-search { enable port listenAddresses tokenSecrets }          # search/fetch shim for Open WebUI
     ├── unsloth        { enable acceleration image port version studioRef autoStart }   # owned image (pins.json)
     ├── printcam       { enable port stream cameraHost connect collector edge }         # go2rtc, Prusa Connect, telemetry; edge on ovh
     ├── cgit           { enable repoDir sshUser package highlightStyle }
     ├── atuin          { enable port openRegistration }
-    ├── syncthing      { enable guiPort dataDir lanSync settings }
-    ├── factorio       { enable port admins username mods extraSettings }
+    ├── syncthing      { enable guiPort dataDir lanSync }
+    ├── immich         { enable port mediaLocation }                          # tailnet-only photos (outpost)
+    ├── factorio       { enable port admins username mods }
     ├── monifactory    { enable image packVersion forgeVersion port memory players mods }
     ├── rustypaste     { enable port url maxContentLength }
     ├── mcp-nixos      { enable port package funnel }
-    ├── fail2ban.enable
+    ├── fail2ban       { enable caddyAuth }
     ├── smartd.enable
     ├── buildServer.enable                                                    # harmonia + nixremote
     ├── flake-builder  { enable repoUrl localPath hosts extraSubstituters onCalendar issueRepo issueLabels }
     ├── restic         { enable paths exclude }                               # → B2
-    ├── resticServer   { enable port tailnetAddress dataDir clients pruneOnCalendar }
+    ├── resticServer   { enable port tailnetAddress dataDir retention clients pruneOnCalendar }
     ├── resticClient   { enable server paths exclude oneFileSystem onCalendar }   # → a resticServer (homelab; outpost for homelab itself)
     └── unifi-backup   { enable host remotePath localPath onCalendar }
 ```
@@ -85,7 +87,7 @@ mySystem
 │   ├── sidecar/                       # disko: NVMe, nodatacow @models/@containers
 │   ├── outpost/                       # disko: NVMe + 2×4 TB raid1 → /data
 │   ├── ovh/                           # BIOS/GRUB
-│   └── oracle/                        # aarch64
+│   └── oracle/                        # + monifactory.nix; aarch64
 ├── secrets/<host>.yaml                # sops (age)
 ├── containers/
 │   ├── unsloth/                       # Containerfile{,.rocm}, entrypoint, rocm gemm patch
@@ -116,31 +118,36 @@ mySystem
 
 </details>
 
-Contracts: every `*.nix` under `modules/nixos/` is imported on every host (`_`-prefixed skipped, `_lib/` imported explicitly). A service writes one `proxy.vhosts.<key>`; `caddy.nix` and `homepage.nix` read it. `mkFailureUnit` gives a unit an `onFailure` hook that POSTs to `notify.url`.
-
-Names: `home dns ai sloth stats git ntfy atuin sync llm llm-sidecar` under `.homelab` (Pi-hole wildcard). Public: `p mcp ntfy cam` under `.pengeg.com`. Ports: Harmonia `:5000`, restic REST `:8010`, llama-swap `:8180`.
+- **Auto-import**: every `*.nix` under `modules/nixos/` loads on all hosts (`_`-prefixed and nested `default.nix` skipped; `_lib/` imported explicitly).
+- **Proxy & alerts**: services declare `proxy.vhosts.<key>` (read only by `caddy.nix` and `homepage.nix`); `mkFailureUnit` wires `onFailure` POSTs to `notify.url`.
+- **Names**: `.homelab` (`home dns ai sloth stats git ntfy atuin sync llm llm-sidecar cam radiance maya`); `.pengeg.com` (`p mcp ntfy cam`).
+- **Direct tailnet ports**: Harmonia `:5000`, restic REST `:8010`, llama-swap `:8180`, tinyfish-search `:8111`, Immich `:2283` (outpost), ntfy `:2586`, Monifactory `:25565` (oracle).
 
 ## Models
 
-Engines are declarative; models are runtime state. llama-swap on `:8180` (OpenAI `/v1`, Anthropic `/v1/messages`) reads one YAML per model from `/var/lib/llama-swap/models.d`, hot-reloaded. The `ai` CLI writes them:
+llama-swap (`:8180`, OpenAI `/v1` + Anthropic `/v1/messages`) hot-reloads per-model YAMLs from `/var/lib/llama-swap/models.d`, managed via `ai`:
 
 ```sh
-ai st | ls | up ID | down [ID] | logs [ID] | bench ID               # state and control
-ai add ID --from REPO:GLOB [--engine llama|radiance] [-- ARGS]      # pull weights, register
-ai add ID --engine maya --from Maya-S24 [-- --context 65536]        # compile + pack, register
-ai maya-setup QUANT | maya-bench QUANT                              # re-run Maya setup / bench
-ai edit ID | rm ID [--purge] | train on|off                         # train: Studio takes the GPUs
+ai                                                                   # interactive gum menu
+ai st | ls | up ID | down [ID] | logs [ID] | bench ID                # state and control
+ai pull [--engine E] REPO [GLOB]                                     # pre-download weights
+ai add ID --from REPO:GLOB [--engine llama|radiance] [-- ARGS]       # pull weights, register
+ai add ID --engine maya --from Maya-S24 [-- --context 65536]         # compile + pack, register
+ai maya-setup QUANT | maya-bench QUANT                               # re-run Maya setup / bench
+ai edit ID | rm ID [--purge] | train on|off|st                       # train: Studio takes the GPUs
 ```
 
-One model holds the GPUs at a time. Radiance and Maya run as podman units (`radiance@`, `maya@`) started by an engine shim; polkit scopes the llama-swap user to those units. Re-downloadable state lives in `/var/lib/models/cache/` (nodatacow, outside every backup layer).
+- One model holds the GPUs at a time.
+- Radiance (`radiance.homelab`) and Maya (`maya.homelab`) run as podman units (`radiance@`, `maya@`) via an engine shim, polkit-scoped to `llama-swap`.
+- Re-downloadable weights/cache live in `/var/lib/models/cache/` (nodatacow, unbacked).
 
 ## Inputs
 
-[home-manager](https://github.com/nix-community/home-manager) · [nvf](https://github.com/notashelf/nvf) · [disko](https://github.com/nix-community/disko) · [sops-nix](https://github.com/Mic92/sops-nix) · [colmena](https://github.com/nix-community/colmena) · [catppuccin/nix](https://github.com/catppuccin/nix) · [gegnep/nixos](https://github.com/gegnep/nixos) (`flake = false`, home modules by store path)
+[home-manager](https://github.com/nix-community/home-manager) · [nvf](https://github.com/notashelf/nvf) · [disko](https://github.com/nix-community/disko) · [sops-nix](https://github.com/Mic92/sops-nix) · [colmena](https://github.com/nix-community/colmena) · [catppuccin/nix](https://github.com/catppuccin/nix) · [nixpkgs-mcp](https://github.com/NixOS/nixpkgs/tree/02c087f3fe673c9e317f206a627cb6b910336dbe) (pinned rev for `mcp-nixos`) · [gegnep/nixos](https://github.com/gegnep/nixos) (`flake = false`, home modules by store path)
 
 ## Deployment
 
-[Colmena](https://colmena.cli.rs), from any checkout. Targets take the deploy key as root over the tailnet; sops decrypts on-host.
+[Colmena](https://colmena.cli.rs) over tailnet as root (key-only); sops decrypts on-host.
 
 ```sh
 colmena build                                   # eval + build every host, nothing activates
@@ -160,7 +167,7 @@ colmena build                              # then apply as above
 |-----|--------|-------------|
 | `unsloth` | PyPI version + studio tag | Image rebuilds on next `ai train on` (~10 min, `journalctl -fu unsloth-image`). |
 | `radiance` | Docker Hub `latest` digest | `radiance-image` pulls at deploy, non-blocking. |
-| `maya` | git tag + commit | `ai maya-setup QUANT` before serving; serve refuses a commit with no checkout. |
+| `maya` | git tag + commit | `maya-resetup` runs at deploy (non-blocking) for served quants; `ai maya-setup QUANT` only for new args or unrecorded quants. |
 | `pihole` | Docker Hub release tag | Container restarts on switch. |
 | Base images | `FROM` in `containers/*/Containerfile*` | Hand-bumped. Any edit retags and rebuilds. |
 
@@ -168,23 +175,27 @@ Old images: `sudo podman image prune -f`. Never `podman system prune` (kills the
 
 ## Automation
 
-**flake-builder** (homelab) bumps `gegnep/nixos`'s lock nightly, builds both desktop toplevels, pushes only if both succeed, keeps the last good pair as gcroots. **Harmonia** serves closures to the desktops and VPSes (`fallback = true`). A **nightly Claude scan** triages build failures and files deprecation findings as `gegnep/nixos` issues, checked against the locked revs via mcp-nixos. `nixremote` takes offloaded builds from nixpad over ssh-ng.
+- **flake-builder** (homelab): nightly bumps `gegnep/nixos`'s `flake.lock`, builds `blackbox`, `nixpad`, and `theseus`, pushes only if all succeed, and keeps them as gcroots.
+- **Harmonia**: serves closures to the rest of the fleet (`fallback = true`); `nixremote` takes offloaded builds from `nixpad` over `ssh-ng`.
+- **Nightly Claude scan**: triages build failures and files deprecation issues on `gegnep/nixos` (checked against locked revs via `mcp-nixos`).
 
 ## Backups
 
 | Layer | What | Where |
 |-------|------|-------|
-| btrbk | `@home`, `@var-lib` every 4 h | raid1 mirror |
-| restic | `/home`, `/var/lib` | B2 |
+| btrbk | `@home`, `@var-lib` every 4 h | homelab raid1 mirror |
+| restic (homelab) | `/home`, `/var/lib`, `/backup/restic` (client repos) | B2 |
 | unifi-backup | UCG `.unf` | `/var/lib` (then the layers above) |
-| restic REST | blackbox, nixpad, ovh, sidecar, oracle | mirror (append-only) |
-| restic → outpost | what B2 gets, client repos included (05:00 UTC) | outpost raid1 (append-only, pruned there 02:00) |
+| restic REST (homelab) | blackbox, nixpad, ovh, sidecar, oracle | homelab mirror (append-only) |
+| restic → outpost | what homelab B2 gets, client repos included (05:00 UTC) | outpost raid1 (append-only, pruned there 02:00) |
+| restic REST (outpost) | homelab, dad-pc (custom retention) | outpost raid1 (append-only) |
+| restic (outpost) | `/data/immich` (no thumbs/encoded-video), `/data/restic` (excl. homelab) | outpost B2 bucket (03:00) |
 
-Client timers avoid the local prune and the B2 window. Studio GGUF exports (`/var/lib/models/gguf/`) go to B2; `/var/lib/models/cache/` goes nowhere.
+Client timers avoid the 02:00 prune and 03:00 B2 window. `/var/lib/models/gguf/` goes to B2 + outpost; `/var/lib/models/cache/` is excluded everywhere.
 
 ## Secrets
 
-sops-nix + age. `secrets/<host>.yaml` is encrypted to that host's key plus my user key (`.sops.yaml`). Service secrets live in the service's module; shared ones in `modules/nixos/sops.nix`.
+sops-nix + age (`.sops.yaml`): `secrets/<host>.yaml` encrypted to host + user key. Service secrets live in their module; shared ones in `modules/nixos/sops.nix`.
 
 ---
-*portions of this configuration were developed in collaboration with [Claude](https://claude.ai); AI suggestions should never replace your own understanding of your system*
+*portions of this configuration were developed in collaboration with a myriad of AI agents; AI suggestions should never replace your own understanding of your system*
